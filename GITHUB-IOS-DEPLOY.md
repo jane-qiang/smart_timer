@@ -176,6 +176,7 @@ git push -u origin main
 
 ```powershell
 cd "d:\vide codings\smart_timer"
+npm run check:bom        # 提交前自检：确认没有 UTF-8 BOM
 git add .
 git commit -m "说明这次改了什么"
 git push
@@ -199,7 +200,7 @@ git push
 | 6 | `remote: error: GH001: Large files detected`（>100MB） | 单个文件超 GitHub 限制 | 同上；本项目正常提交总量约 6MB，不应出现 |
 | 7 | `fatal: not a git repository` | 当前目录不对 | `cd "d:\vide codings\smart_timer"` 再执行 |
 | 8 | Actions 里 `npm ci` 报 `package.json and package-lock.json are not in sync` | lock 文件过期 | 本地执行 `npm install`，把更新后的 `package-lock.json` 提交推送，再重跑 |
-| 9 | Actions 里 `does not contain a scheme named "App"` 或 `pod install` 失败 | CocoaPods 未成功安装依赖 | 重跑一次工作流；确认 `ios/App/Podfile` 与 `ios/App/App.xcodeproj` 都在仓库里（不要被 gitignore 掉） |
+| 9 | Actions 里 `does not contain a scheme named "App"` | Capacitor 的 iOS 模板**不带共享 scheme**，云端全新 checkout 上 `xcodebuild -scheme App` 找不到方案 | 仓库已补 `ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme`（务必提交推送）；本地核对：`git ls-files ios/App/App.xcodeproj` 应能看到该文件 |
 | 10 | Actions 里 `NativeAudioPlugin.swift` 编译报错 | Swift 插件首次编译（本地无法预编译验证） | 看日志里**第一个** `error:`，把内容发我修。临时救急：在 `ios/App/App.xcodeproj/project.pbxproj` 里删掉 `NativeAudioPlugin.swift` 的编译引用，JS 会自动降级为网页音频（能跑，但锁屏不保证响） |
 | 11 | `The iOS deployment target ... is set to 14.0, but the range of supported ... is 15.0 to ...` | 新版 Xcode 提高了最低版本 | 本仓库已统一为 15.0；若你换过工程，改 `ios/App/Podfile` 的 `platform :ios, '15.0'` 与 Xcode 的 Deployment Target |
 | 12 | Actions 报 `Resource not accessible by integration` 或 `permissions` | 仓库 Actions 权限被限制 | 仓库 Settings → Actions → General → Workflow permissions 选 *Read and write* |
@@ -209,11 +210,77 @@ git push
 | 16 | 第 8 天 App 打不开，提示"不再可用" | 免费证书 7 天到期 | 按 §7 重新侧载一次 |
 | 17 | Actions 页面找不到下载按钮 | Artifact 已过 14 天保留期 | 重新 Run workflow |
 | 18 | 工作流列表里看不到「iOS 未签名 ipa 构建」 | `.github/workflows/` 没推上去 | 确认 `git ls-files .github` 有输出；没有就 `git add .github` 并提交推送 |
+| 19 | `cap sync` 里报 `Nanaimo::Reader::ParseError - Invalid character "\xEF" in unquoted string` | `project.pbxproj` 被存成了 **UTF-8 带 BOM**（CocoaPods 的 Nanaimo 解析器不认 BOM） | 用 UTF-8 **无 BOM** 重存该文件；本地先跑 `npm run check:bom` 自检，CI 现在也会在最早一步直接拦截 |
 
 ---
 
-## 10. 安全与隐私提醒
+## 9.1 构建失败时，需要发我哪几行日志
 
+现在的工作流在失败时会自动把完整构建日志打包成 **`build-log`**（运行页面底部 Artifacts），这是最快的方式。如果拿不到，按下面顺序取：
+
+1. 打开失败的那次运行页面，左侧步骤列表里找到打红叉的那一步（例如 `编译（不签名）`）——**先告诉我步骤名**。
+2. 点开该步骤，把**最后 40 行左右**贴出来（通常最后几行就是真正原因）。
+3. 在该步骤日志里搜索这几个关键词，命中行最重要：
+   - `error:` / `error `
+   - `** BUILD FAILED **`
+   - `The following build commands failed`
+   - `xcodebuild: error:`
+   - `npm error`（依赖相关）
+   - `Scheme` / `scheme`
+4. 如果是 `编译（不签名）` 步骤失败，发我从**第一条 `error:`** 开始往后的 20 行（后面往往是连锁报错，第一条最关键）。
+5. 顺带贴三个环境版本（日志开头"打印环境信息"步骤就有）：`xcodebuild -version`、`pod --version`、`node -v`。
+
+> 不需要贴整份日志（几千行）；步骤名 + 第一条 `error:` + 最后 20 行，足够定位。
+
+## 9.2 首次 CI 运行逐步骤复盘（2026-12-17，commit `b5d1e1f`）
+
+流水线实际执行到第 8 步就中断了，后面的步骤全部未执行。逐条对照：
+
+| # | 步骤 | 结果 | 关键证据（日志原文） |
+| --- | --- | --- | --- |
+| 1 | Set up job | ✅ | macOS 15.8.3 `arm64`，Xcode **16.4 (16F6)**，iOS SDK **18.5**，CocoaPods **1.17.0**，ruby 3.3.14，node v22.23.5 / npm 10.9.9 |
+| 2 | 检出代码（`actions/checkout@v5`） | ✅ | 仓库 `jane-qiang/smart_timer`，commit `b5d1e1f`，分支 `main`；**v5 在云端可用**（原先的 Node 20 警告已消失） |
+| 3 | 准备 Node（`setup-node@v5`） | ✅ | `v22.23.5` / `10.9.9` |
+| 4 | 打印环境信息 | ✅ | 见上一行；`-sdk iphoneos18.5` |
+| 5 | 安装依赖（`npm ci`） | ✅ | `added 213 packages … in 4s`（另有 12 条 audit 提示，属依赖告警，不影响构建） |
+| 6 | 生成音效与图标 | ✅ | 4 个 wav + `icon-192/512` + `iOS AppIcon-512@2x.png 已更新` |
+| 7 | 构建 Web 产物 | ✅ | `tsc --noEmit` 无输出；`vite v6.4.6 ✓ 33 modules transformed … ✓ built in 300ms` |
+| 8 | 同步 Web 产物到 iOS 工程 | ❌ | `✔ Copying web assets …`、`✔ Updating iOS plugins` 都成功；随后 **`✖ Updating iOS native dependencies with pod install - failed!`** → `✖ update ios - failed!` → `Process completed with exit code 1` |
+| 9+ | 安装 Pods / scheme 诊断 / 编译 / 打包 / 上传 ipa | ⏭ 未执行 | 被第 8 步中断 |
+| 14 | 失败时上传构建日志 | ⚠️ 执行但为空 | `No files were found with the provided path: xcodebuild.log`（失败发生在 xcodebuild 之前，日志文件根本没生成） |
+
+失败根因链（日志原文）：
+
+```
+Nanaimo::Reader::ParseError - [!] Invalid character "\xEF" in unquoted string
+1>  ﻿// !$*UTF8*$!          ← 行首那个不可见字符就是 UTF-8 BOM（EF BB BF）
+   /nanaimo-0.4.0/lib/nanaimo/reader.rb:284:in `raise_parser_error'
+   /xcodeproj-1.28.1/lib/xcodeproj/plist.rb:27:in `read_from_path'
+   /cocoapods-1.17.0/lib/cocoapods/installer/analyzer.rb:1194 … inspect_targets_to_integrate
+```
+
+即：CocoaPods 解析 `ios/App/App.xcodeproj/project.pbxproj` 时被文件开头的 BOM 卡住。**BOM 来自之前用 PowerShell 批量改 Deployment Target 的那次写入**（PowerShell 5 的 `Set-Content` 会写 UTF-8 BOM）。已用字节级重写去掉 BOM，并新增 `npm run check:bom` 在 CI 最前面拦截。
+
+### 本次并没有被验证到的部分（下次运行要看）
+
+- **共享 scheme 修复是否有效**：`xcodebuild -list` 与 `xcodebuild -scheme App` 都没来得及跑。下次运行请看"确认 scheme 与 workspace"步骤是否列出 `App`。
+- **Swift 插件 `NativeAudioPlugin.swift` 能否编译通过**：本地无 Xcode，只能等云端编译。
+- **Pods 与 `use_frameworks!` 的集成**、`Release-iphoneos/App.app` 的产物路径。
+
+### 顺带修掉的两个"排障体验"问题
+
+| 问题 | 修法 |
+| --- | --- |
+| 失败发生在 xcodebuild 之前时，`build-log` 是空的 | `cap sync` 与 `pod install` 的输出改为 `tee cap-sync.log` / `tee pod-install.log`，失败时一并上传 |
+| 看不到"scheme 到底有没有被提交" | 诊断步骤新增 `git ls-files ios/App/App.xcodeproj`，直接列出仓库里跟踪到的工程文件 |
+
+### 非阻塞项（可以不管）
+
+- `npm ci` 报 12 条 audit 漏洞：都来自开发依赖（vite/vitest 链路），不影响构建产物；如介意可后续单独升级。
+- 日志尾部 `Node.js 20 is deprecated … actions/upload-artifact@v4`：只是官方提示，`upload-artifact` 目前最新稳定就是 v4，不影响结果。
+- `checkout` 内部的 `hint: Using 'master' …`：checkout 自己临时 `git init` 的提示，与我们的仓库无关。
+
+## 10. 安全与隐私提醒
 - 本仓库**不需要、也没有**任何密钥、证书、Apple ID 密码或 token。Sideloadly 的 Apple ID 只填在它自己的界面里，不会进代码库。
 - 如果仓库设为 Public，Actions 的**构建日志和产物是公开可下载的**；不希望别人拿到你的 ipa 就选 Private（注意 §2 的分钟额度）。
 - 不要把 `.p12`、`.mobileprovision`、`.env`、PAT 提交进仓库；如需保存请放仓库外。

@@ -17,3 +17,6 @@ ios/App/build/
 Payload/
 build/
 .DS_Store
+
+# CI 日志导出（GitHub 下载的日志包解压后产生的目录）
+logs_*/

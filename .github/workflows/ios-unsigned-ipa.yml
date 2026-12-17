@@ -36,6 +36,9 @@ jobs:
           echo "== CocoaPods ==" && pod --version
           echo "== SDK ==" && xcodebuild -showsdks | grep -i iphoneos || true
 
+      - name: 校验文本文件编码（禁止 UTF-8 BOM）
+        run: npm run check:bom
+
       - name: 安装依赖
         run: npm ci
 
@@ -46,15 +49,21 @@ jobs:
         run: npm run build
 
       - name: 同步 Web 产物到 iOS 工程
-        run: npx cap sync ios
+        run: |
+          set -o pipefail
+          npx cap sync ios 2>&1 | tee cap-sync.log
 
       - name: 安装 CocoaPods 依赖
         working-directory: ios/App
         run: |
-          pod install || (echo "首次 pod install 失败，带 --repo-update 重试" && pod install --repo-update)
+          set -o pipefail
+          pod install 2>&1 | tee ../../pod-install.log \
+            || (echo "首次 pod install 失败，带 --repo-update 重试" && pod install --repo-update 2>&1 | tee -a ../../pod-install.log)
 
       - name: 确认 scheme 与 workspace（诊断用）
         run: |
+          echo "== 已跟踪的 Xcode 工程文件 =="
+          git ls-files ios/App/App.xcodeproj
           test -f ios/App/App.xcworkspace/contents.xcworkspacedata && echo "workspace 已生成" || echo "⚠️ workspace 缺失"
           xcodebuild -list -workspace ios/App/App.xcworkspace
 
@@ -101,6 +110,8 @@ jobs:
           name: build-log
           path: |
             xcodebuild.log
+            cap-sync.log
+            pod-install.log
             build/**/*.log
           retention-days: 3
           if-no-files-found: ignore
