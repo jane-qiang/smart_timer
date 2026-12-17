@@ -1,26 +1,40 @@
 name: iOS 未签名 ipa 构建
 
 # 在 GitHub 网页上手动触发：Actions → 选择本工作流 → Run workflow
-# 产物：Artifacts 里的 smart-timer-unsigned.ipa，下载后用 Sideloadly + 免费 Apple ID 侧载到 iPad/iPhone
-# 注意：本工作流不涉及任何签名证书或账号凭据，全部使用云端 macOS runner 公开能力
+# 产物：Artifacts 里的 smart-timer-unsigned-ipa（zip，内含 .ipa）
+# 失败时会额外上传 build-log，便于定位
+# 本工作流不含任何账号、证书或凭据
 
 on:
   workflow_dispatch:
 
+concurrency:
+  group: ios-unsigned-ipa
+  cancel-in-progress: false
+
 jobs:
   build-ipa:
+    # macos-15 是 arm64，排队可能较久；如长期排队可改成 macos-15-intel
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 45
 
     steps:
       - name: 检出代码
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: 准备 Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
+
+      - name: 打印环境信息（诊断用）
+        run: |
+          echo "== node ==" && node -v && npm -v
+          echo "== 系统 ==" && sw_vers && uname -m
+          echo "== Xcode ==" && xcodebuild -version
+          echo "== CocoaPods ==" && pod --version
+          echo "== SDK ==" && xcodebuild -showsdks | grep -i iphoneos || true
 
       - name: 安装依赖
         run: npm ci
@@ -36,31 +50,57 @@ jobs:
 
       - name: 安装 CocoaPods 依赖
         working-directory: ios/App
-        run: pod install
+        run: |
+          pod install || (echo "首次 pod install 失败，带 --repo-update 重试" && pod install --repo-update)
+
+      - name: 确认 scheme 与 workspace（诊断用）
+        run: |
+          test -f ios/App/App.xcworkspace/contents.xcworkspacedata && echo "workspace 已生成" || echo "⚠️ workspace 缺失"
+          xcodebuild -list -workspace ios/App/App.xcworkspace
 
       - name: 编译（不签名）
         run: |
+          set -o pipefail
           xcodebuild \
             -workspace ios/App/App.xcworkspace \
             -scheme App \
             -configuration Release \
             -sdk iphoneos \
-            -derivedDataPath build \
             -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY=""
+            CODE_SIGN_ENTITLEMENTS="" \
+            2>&1 | tee xcodebuild.log
 
       - name: 打包为 ipa
         run: |
+          APP_PATH="build/Build/Products/Release-iphoneos/App.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "❌ 未找到 $APP_PATH，实际产物如下："
+            find build/Build/Products -maxdepth 3 -name "*.app" -print || true
+            exit 1
+          fi
+          rm -rf Payload smart-timer-unsigned.ipa
           mkdir -p Payload
-          cp -R build/Build/Products/Release-iphoneos/App.app Payload/
+          cp -R "$APP_PATH" Payload/
           zip -qry smart-timer-unsigned.ipa Payload
           ls -lh smart-timer-unsigned.ipa
 
-      - name: 上传产物
+      - name: 上传 ipa
         uses: actions/upload-artifact@v4
         with:
           name: smart-timer-unsigned-ipa
           path: smart-timer-unsigned.ipa
           retention-days: 14
+
+      - name: 失败时上传构建日志
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: |
+            xcodebuild.log
+            build/**/*.log
+          retention-days: 3
+          if-no-files-found: ignore

@@ -32,7 +32,6 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin {
     private var keepAlivePlayer: AVAudioPlayer?
     private var beepPlayers: [AVAudioPlayer] = []
     private let synthesizer = AVSpeechSynthesizer()
-    private let soundNames = ["beep", "bell-down", "bell-up", "keepalive"]
 
     override public func load() {
         configureSession()
