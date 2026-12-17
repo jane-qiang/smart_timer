@@ -1,0 +1,56 @@
+:root {
+  --bg: #0b1220;
+  --bg-glow: #14263a;
+  --surface: rgba(255, 255, 255, 0.06);
+  --surface-strong: rgba(255, 255, 255, 0.1);
+  --border: rgba(255, 255, 255, 0.12);
+  --text: #e8eef7;
+  --muted: #8fa3bd;
+  --class: #3ba3c4;
+  --class-soft: rgba(59, 163, 196, 0.16);
+  --break: #e08a3c;
+  --break-soft: rgba(224, 138, 60, 0.16);
+  --warn: #d64545;
+  --ok: #4bb37a;
+  --track: rgba(255, 255, 255, 0.1);
+  --radius-lg: 24px;
+  --radius-md: 16px;
+  --radius-sm: 10px;
+  --shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
+}
+
+[data-theme='light'] {
+  --bg: #f3f6fb;
+  --bg-glow: #dfe8f4;
+  --surface: rgba(9, 20, 36, 0.05);
+  --surface-strong: rgba(9, 20, 36, 0.09);
+  --border: rgba(9, 20, 36, 0.12);
+  --text: #101c2c;
+  --muted: #55677f;
+  --class: #1f7a8c;
+  --class-soft: rgba(31, 122, 140, 0.14);
+  --break: #c96f21;
+  --break-soft: rgba(201, 111, 33, 0.14);
+  --warn: #c0392b;
+  --track: rgba(9, 20, 36, 0.1);
+  --shadow: 0 18px 40px rgba(16, 28, 44, 0.12);
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme='dark']) {
+    --bg: #f3f6fb;
+    --bg-glow: #dfe8f4;
+    --surface: rgba(9, 20, 36, 0.05);
+    --surface-strong: rgba(9, 20, 36, 0.09);
+    --border: rgba(9, 20, 36, 0.12);
+    --text: #101c2c;
+    --muted: #55677f;
+    --class: #1f7a8c;
+    --class-soft: rgba(31, 122, 140, 0.14);
+    --break: #c96f21;
+    --break-soft: rgba(201, 111, 33, 0.14);
+    --warn: #c0392b;
+    --track: rgba(9, 20, 36, 0.1);
+    --shadow: 0 18px 40px rgba(16, 28, 44, 0.12);
+  }
+}

@@ -1,0 +1,19 @@
+node_modules/
+dist/
+.idea/
+.vscode/
+.trae/
+*.log
+*.tsbuildinfo
+
+# Capacitor 复制产物（由 `cap sync` 生成）
+ios/App/App/public/
+ios/App/Pods/
+ios/App/Podfile.lock
+ios/App/build/
+
+# 构建与签名产物
+*.ipa
+Payload/
+build/
+.DS_Store

@@ -1,0 +1,66 @@
+name: iOS 未签名 ipa 构建
+
+# 在 GitHub 网页上手动触发：Actions → 选择本工作流 → Run workflow
+# 产物：Artifacts 里的 smart-timer-unsigned.ipa，下载后用 Sideloadly + 免费 Apple ID 侧载到 iPad/iPhone
+# 注意：本工作流不涉及任何签名证书或账号凭据，全部使用云端 macOS runner 公开能力
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-ipa:
+    runs-on: macos-15
+    timeout-minutes: 30
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 准备 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: 安装依赖
+        run: npm ci
+
+      - name: 生成音效与图标
+        run: npm run assets
+
+      - name: 构建 Web 产物
+        run: npm run build
+
+      - name: 同步 Web 产物到 iOS 工程
+        run: npx cap sync ios
+
+      - name: 安装 CocoaPods 依赖
+        working-directory: ios/App
+        run: pod install
+
+      - name: 编译（不签名）
+        run: |
+          xcodebuild \
+            -workspace ios/App/App.xcworkspace \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: 打包为 ipa
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/App.app Payload/
+          zip -qry smart-timer-unsigned.ipa Payload
+          ls -lh smart-timer-unsigned.ipa
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: smart-timer-unsigned-ipa
+          path: smart-timer-unsigned.ipa
+          retention-days: 14
